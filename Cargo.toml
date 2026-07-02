@@ -1,0 +1,14 @@
+[package]
+name = "pulse_mouse_guard"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+device_query = "4.0.1"
+eframe = "0.34.3"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+regex = "1.12.2"
+serialport = "4.9.0"
+
+[target.'cfg(windows)'.dependencies]
+winrt-notification = "0.5.1"
