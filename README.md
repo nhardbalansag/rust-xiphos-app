@@ -45,6 +45,16 @@ For a production build:
 cargo build --release
 ```
 
+## Test
+
+Run the automated checks from the project directory:
+
+```powershell
+cargo test
+```
+
+A working build reports every test as `ok` and ends with `test result: ok`. The tests cover serial sensor formats and invalid data, haptic status parsing, health alert thresholds and stale readings, and mouse metadata helpers.
+
 If `cargo run` fails with `LINK : fatal error LNK1104: cannot open file 'msvcrt.lib'`, your Visual Studio install has `link.exe` but is missing the desktop MSVC library component or the Developer PowerShell environment. Modify Visual Studio and make sure these are installed:
 
 - Desktop development with C++ workload.

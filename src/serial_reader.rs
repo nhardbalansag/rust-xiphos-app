@@ -337,8 +337,32 @@ mod tests {
     }
 
     #[test]
+    fn prefers_valid_instant_bpm_over_average() {
+        assert_eq!(
+            parse_sensor_line(r#"{"bpm":81,"avg_bpm":74,"spo2":97}"#),
+            parsed(81.0, Some(97.0), None, Some(74.0))
+        );
+    }
+
+    #[test]
+    fn accepts_case_insensitive_labels_and_decimal_values() {
+        assert_eq!(
+            parse_sensor_line("pulse = 63.5 OXYGEN = 95.5"),
+            parsed(63.5, Some(95.5), None, None)
+        );
+    }
+
+    #[test]
     fn rejects_implausible_values() {
         assert_eq!(parse_sensor_line("BPM: 5, SpO2: 120"), None);
+        assert_eq!(parse_sensor_line("19,98"), None);
+        assert_eq!(parse_sensor_line("75,49"), None);
+        assert_eq!(parse_sensor_line("no sensor values here"), None);
+    }
+
+    #[test]
+    fn json_without_a_valid_bpm_is_rejected() {
+        assert_eq!(parse_sensor_line(r#"{"ir":50123,"bpm":0}"#), None);
     }
 
     #[test]
@@ -353,5 +377,30 @@ mod tests {
                 intensity: Some(160.0),
             })
         );
+    }
+
+    #[test]
+    fn parses_numeric_haptic_booleans_and_partial_updates() {
+        assert_eq!(
+            parse_haptic_status_line(r#"{"haptic_enabled":1}"#),
+            Some(HapticStatus {
+                enabled: Some(true),
+                active: None,
+                intensity: None,
+            })
+        );
+        assert_eq!(
+            parse_haptic_status_line(r#"{"haptic_active":0,"haptic_intensity":42.5}"#),
+            Some(HapticStatus {
+                enabled: None,
+                active: Some(false),
+                intensity: Some(42.5),
+            })
+        );
+    }
+
+    #[test]
+    fn ignores_lines_without_haptic_fields() {
+        assert_eq!(parse_haptic_status_line(r#"{"bpm":76}"#), None);
     }
 }

@@ -167,24 +167,31 @@ pub fn evaluate(
 mod tests {
     use super::*;
 
-    fn reading(bpm: f32, spo2: f32) -> SensorReading {
+    fn reading_at(bpm: f32, spo2: Option<f32>, received_at: Instant) -> SensorReading {
         SensorReading {
             bpm,
-            spo2: Some(spo2),
+            spo2,
             ir: None,
             avg_bpm: None,
             raw_line: String::new(),
-            received_at: Instant::now(),
+            received_at,
         }
+    }
+
+    fn level_for(bpm: f32, spo2: Option<f32>) -> HealthLevel {
+        let now = Instant::now();
+        evaluate(
+            Some(&reading_at(bpm, spo2, now)),
+            now,
+            &HealthThresholds::default(),
+        )
+        .level
     }
 
     #[test]
     fn normal_reading_is_stable() {
         let now = Instant::now();
-        let r = SensorReading {
-            received_at: now,
-            ..reading(76.0, 98.0)
-        };
+        let r = reading_at(76.0, Some(98.0), now);
 
         let condition = evaluate(Some(&r), now, &HealthThresholds::default());
 
@@ -194,10 +201,7 @@ mod tests {
     #[test]
     fn low_oxygen_escalates() {
         let now = Instant::now();
-        let r = SensorReading {
-            received_at: now,
-            ..reading(80.0, 88.0)
-        };
+        let r = reading_at(80.0, Some(88.0), now);
 
         let condition = evaluate(Some(&r), now, &HealthThresholds::default());
 
@@ -207,17 +211,83 @@ mod tests {
     #[test]
     fn missing_oxygen_still_allows_pulse_evaluation() {
         let now = Instant::now();
-        let r = SensorReading {
-            bpm: 76.0,
-            spo2: None,
-            ir: Some(50123.0),
-            avg_bpm: Some(74.0),
-            raw_line: String::new(),
-            received_at: now,
-        };
+        let r = reading_at(76.0, None, now);
 
         let condition = evaluate(Some(&r), now, &HealthThresholds::default());
 
         assert_eq!(condition.level, HealthLevel::Normal);
+        assert!(condition.detail.contains("not sending SpO2"));
+    }
+
+    #[test]
+    fn missing_reading_waits_for_sensor() {
+        let condition = evaluate(None, Instant::now(), &HealthThresholds::default());
+
+        assert_eq!(condition.level, HealthLevel::Waiting);
+        assert_eq!(condition.title, "No live pulse oximeter data yet");
+    }
+
+    #[test]
+    fn stale_reading_raises_alert() {
+        let now = Instant::now();
+        let r = reading_at(76.0, Some(98.0), now - Duration::from_secs(9));
+
+        let condition = evaluate(Some(&r), now, &HealthThresholds::default());
+
+        assert_eq!(condition.level, HealthLevel::Alert);
+        assert_eq!(condition.title, "Sensor signal lost");
+    }
+
+    #[test]
+    fn reading_at_stale_limit_is_still_fresh() {
+        let now = Instant::now();
+        let thresholds = HealthThresholds::default();
+        let r = reading_at(76.0, Some(98.0), now - thresholds.stale_after);
+
+        assert_eq!(
+            evaluate(Some(&r), now, &thresholds).level,
+            HealthLevel::Normal
+        );
+    }
+
+    #[test]
+    fn oxygen_threshold_boundaries_have_expected_levels() {
+        assert_eq!(level_for(75.0, Some(95.0)), HealthLevel::Normal);
+        assert_eq!(level_for(75.0, Some(94.9)), HealthLevel::Watch);
+        assert_eq!(level_for(75.0, Some(92.0)), HealthLevel::Alert);
+        assert_eq!(level_for(75.0, Some(88.0)), HealthLevel::Critical);
+    }
+
+    #[test]
+    fn pulse_threshold_boundaries_have_expected_levels() {
+        assert_eq!(level_for(60.0, None), HealthLevel::Normal);
+        assert_eq!(level_for(59.9, None), HealthLevel::Watch);
+        assert_eq!(level_for(50.0, None), HealthLevel::Alert);
+        assert_eq!(level_for(45.0, None), HealthLevel::Critical);
+        assert_eq!(level_for(100.0, None), HealthLevel::Normal);
+        assert_eq!(level_for(100.1, None), HealthLevel::Watch);
+        assert_eq!(level_for(120.0, None), HealthLevel::Alert);
+        assert_eq!(level_for(140.0, None), HealthLevel::Critical);
+    }
+
+    #[test]
+    fn most_severe_vital_wins_and_all_reasons_are_reported() {
+        let now = Instant::now();
+        let r = reading_at(125.0, Some(88.0), now);
+
+        let condition = evaluate(Some(&r), now, &HealthThresholds::default());
+
+        assert_eq!(condition.level, HealthLevel::Critical);
+        assert!(condition.detail.contains("SpO2 is critically low"));
+        assert!(condition.detail.contains("Pulse is high"));
+    }
+
+    #[test]
+    fn only_alert_and_critical_levels_are_notifiable() {
+        assert!(!HealthLevel::Waiting.is_notifiable());
+        assert!(!HealthLevel::Normal.is_notifiable());
+        assert!(!HealthLevel::Watch.is_notifiable());
+        assert!(HealthLevel::Alert.is_notifiable());
+        assert!(HealthLevel::Critical.is_notifiable());
     }
 }

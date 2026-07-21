@@ -241,3 +241,43 @@ fn mouse_button_label(index: usize) -> &'static str {
         _ => "Extra",
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_standard_and_extra_mouse_buttons() {
+        assert_eq!(mouse_button_label(0), "Left");
+        assert_eq!(mouse_button_label(1), "Right");
+        assert_eq!(mouse_button_label(2), "Middle");
+        assert_eq!(mouse_button_label(3), "Back");
+        assert_eq!(mouse_button_label(4), "Forward");
+        assert_eq!(mouse_button_label(5), "Extra");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn parses_windows_mouse_device_details() {
+        let line = "Gaming Mouse\tXiphos\tUSB Mouse\t7\tOK\tUSB\\DEVICE\tUSB\\VID_1A2B&PID_3C4D";
+        let device = parse_mouse_device_line(line).expect("valid device line");
+
+        assert_eq!(device.name, "Gaming Mouse");
+        assert_eq!(device.number_of_buttons, Some(7));
+        assert_eq!(device.vendor_id.as_deref(), Some("1A2B"));
+        assert_eq!(device.product_id.as_deref(), Some("3C4D"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn rejects_incomplete_windows_device_lines() {
+        assert!(parse_mouse_device_line("Mouse\tVendor").is_none());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn normalizes_empty_windows_fields() {
+        assert_eq!(clean_field("  "), "Unknown");
+        assert_eq!(clean_field("  USB Mouse  "), "USB Mouse");
+    }
+}
